@@ -319,6 +319,20 @@ This checks native channels and, on unsupported devices, the real lab's guidance
 without granting permission or recording audio. Reinstall the normal debug APK
 afterward with `adb install -r` to preserve sign-in.
 
+After manually granting microphone permission and downloading the selected model,
+the opt-in session test briefly opens the real microphone and checks three
+cancel/restart cycles without backend requests, saved audio or exported text:
+
+```powershell
+flutter test integration_test/android_speech_session_test.dart -d <ANDROID_DEVICE_ID> `
+  --no-uninstall --dart-define-from-file=../.local/android.json `
+  --dart-define=RUN_LIVE_SPEECH_TESTS=true
+```
+
+Keep the phone unlocked and connected. It defaults to `zh-TW`; override
+`LIVE_SPEECH_LOCALE` for a different installed model. Restore the normal APK after
+the integration runner finishes, preserving app data with `adb install -r`.
+
 The following still require a person on a suitable physical Android phone:
 
 - Deny microphone permission; verify **Open Settings**, allow access, then retry.

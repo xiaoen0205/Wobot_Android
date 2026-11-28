@@ -249,6 +249,13 @@ download its offline model if offered in the phone's speech-service settings, or
 try another language or phone. Device/OEM language support varies; an available
 recognizer does not imply support for either lab language.
 
+On Android 13+, Wobot queries installed, pending and downloadable on-device
+languages before recording. It maps `zh-TW` to the equivalent Traditional Mandarin
+tag `cmn-Hant-TW` only when the service reports that tag; recording and model
+downloads then use the same resolved tag. This does not substitute a Simplified
+Chinese model. Services without a support-query implementation retain the
+on-device recognizer's normal error handling.
+
 An unsupported language and a missing model have separate messages. On Android 13
 or newer, a missing model offers **Download offline model** in Voice lab and Avatar
 mode. It requests the selected language from the on-device service; Android 14+

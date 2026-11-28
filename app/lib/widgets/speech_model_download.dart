@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../voice/speech_locale.dart';
+
 /// Requests a model from the phone's on-device service; never records speech.
 class SpeechModelDownload extends StatefulWidget {
   const SpeechModelDownload(this.localeId, {super.key});
@@ -22,10 +24,13 @@ class _SpeechModelDownloadState extends State<SpeechModelDownload> {
     });
     String message;
     try {
-      final status = await const MethodChannel('wobot/device')
-          .invokeMethod<String>('downloadSpeechModel', {
-            'localeId': widget.localeId,
-          });
+      const device = MethodChannel('wobot/device');
+      final support = await device.invokeMapMethod<String, dynamic>(
+        'getSpeechSupport',
+      );
+      final status = await device.invokeMethod<String>('downloadSpeechModel', {
+        'localeId': onDeviceSpeechLocale(widget.localeId, support),
+      });
       message = switch (status) {
         'downloaded' =>
           'Offline model is ready. Tap the microphone to try again.',

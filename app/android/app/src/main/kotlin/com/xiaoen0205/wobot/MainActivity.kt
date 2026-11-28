@@ -17,6 +17,7 @@ import android.speech.ModelDownloadListener
 import androidx.core.content.ContextCompat
 
 class MainActivity : FlutterActivity() {
+    private val speechSupport by lazy { SpeechSupportProbe(this) }
     private var modelDownloader: SpeechRecognizer? = null
     private var downloadResult: MethodChannel.Result? = null
     private var downloadGeneration = 0
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
                             PackageManager.PERMISSION_GRANTED
                     )
                     "downloadSpeechModel" -> downloadSpeechModel(call.argument<String>("localeId"), result)
+                    "getSpeechSupport" -> speechSupport.check(call.argument<String>("localeId"), result)
                     "openAppSettings" -> {
                         try {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -66,7 +68,7 @@ class MainActivity : FlutterActivity() {
             result.success("busy")
             return
         }
-        if (locale !in listOf("zh-TW", "en-US") ||
+        if (locale !in listOf("zh-TW", "cmn-Hant-TW", "en-US") ||
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             result.success("unavailable")
@@ -103,6 +105,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        speechSupport.close()
         finishDownload("requested")
         super.onDestroy()
     }

@@ -22,6 +22,9 @@ void main() {
       );
       expect(offline, isA<bool>());
       expect(permission, isA<bool>());
+      final support = offline == true
+          ? await channel.invokeMapMethod<String, dynamic>('getSpeechSupport')
+          : null;
       await tester.pumpWidget(const MaterialApp(home: VoiceLabPage()));
       await tester.pumpAndSettle();
       if (offline == false) {
@@ -36,10 +39,12 @@ void main() {
       binding.reportData = {
         'on_device_recognition_available': offline,
         'microphone_already_allowed': permission,
+        'language_support': support,
       };
       debugPrint(
         'Android speech native check: offline=$offline, microphone=$permission',
       );
+      debugPrint('Android on-device language support: $support');
       await tester.pumpWidget(const SizedBox.shrink());
     },
     skip: kIsWeb || defaultTargetPlatform != TargetPlatform.android,

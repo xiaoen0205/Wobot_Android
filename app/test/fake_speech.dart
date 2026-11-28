@@ -20,6 +20,7 @@ class FakeEngine implements SpeechEngine {
 
   @override
   Future<bool> initialize({
+    String localeId = 'zh-TW',
     required void Function(String error) onError,
     required void Function(String status) onStatus,
   }) async {

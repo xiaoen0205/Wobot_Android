@@ -7,12 +7,14 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'speech_failure.dart';
+import 'speech_locale.dart';
 
 /// The phone's speech recognizer, so a test can stand in for it.
 abstract class SpeechEngine {
   /// Asks for the microphone and speech recognition the first time; false when either
   /// is refused or the phone has no recognizer.
   Future<bool> initialize({
+    String localeId = 'zh-TW',
     required void Function(String error) onError,
     required void Function(String status) onStatus,
   });
@@ -37,6 +39,8 @@ class DeviceSpeechEngine implements SpeechEngine {
 
   final SpeechToText _speech;
   static const _device = MethodChannel('wobot/device');
+  String? _requestedLocale;
+  String? _recognitionLocale;
 
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -49,8 +53,35 @@ class DeviceSpeechEngine implements SpeechEngine {
     }
   }
 
+  Future<String> _requireLanguage(String localeId) async {
+    if (!_android) return localeId;
+    final report = await _device.invokeMapMethod<String, dynamic>(
+      'getSpeechSupport',
+    );
+    if (report?['status'] == 'error') {
+      if (report?['error'] == 12) throw SpeechFailure.unsupportedLanguage;
+      if (report?['error'] == 13) throw SpeechFailure.language;
+    }
+    // Older or incomplete services may not implement this query. The on-device
+    // recognizer still handles their locale failures; never switch to a server.
+    if (report?['status'] != 'known') return localeId;
+    final actualLocale = onDeviceSpeechLocale(localeId, report);
+    List<String> languages(String key) =>
+        (report?[key] as List? ?? []).cast<String>();
+    bool contains(List<String> tags) => tags.any(
+      (tag) =>
+          tag.replaceAll('_', '-').toLowerCase() == actualLocale.toLowerCase(),
+    );
+    if (contains(languages('installed'))) return actualLocale;
+    if (contains([...languages('supported'), ...languages('pending')])) {
+      throw SpeechFailure.language;
+    }
+    throw SpeechFailure.unsupportedLanguage;
+  }
+
   @override
   Future<bool> initialize({
+    String localeId = 'zh-TW',
     required void Function(String error) onError,
     required void Function(String status) onStatus,
   }) async {
@@ -70,6 +101,10 @@ class DeviceSpeechEngine implements SpeechEngine {
       options: [SpeechToText.androidNoBluetooth],
     );
     if (!ready && _android) throw SpeechFailure.permission;
+    if (ready) {
+      _requestedLocale = localeId;
+      _recognitionLocale = await _requireLanguage(localeId);
+    }
     return ready;
   }
 
@@ -85,7 +120,9 @@ class DeviceSpeechEngine implements SpeechEngine {
       onResult: (SpeechRecognitionResult r) =>
           onResult(r.recognizedWords, r.finalResult),
       listenOptions: SpeechListenOptions(
-        localeId: localeId,
+        localeId: _requestedLocale == localeId
+            ? _recognitionLocale ?? localeId
+            : localeId,
         onDevice: true,
         partialResults: true,
         listenMode: ListenMode.dictation,
@@ -223,6 +260,7 @@ class QuestionListener extends ChangeNotifier {
     bool ready;
     try {
       ready = await _engine.initialize(
+        localeId: localeId,
         onError: (message) => _onError(generation, message),
         onStatus: (status) => _onStatus(generation, status),
       );

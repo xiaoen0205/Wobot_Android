@@ -25,6 +25,7 @@ void main() {
   late bool permission;
   late List<MethodCall> speechCalls;
   late List<String> deviceCalls;
+  Map<String, Object>? languageSupport;
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -34,11 +35,13 @@ void main() {
     permission = true;
     speechCalls = [];
     deviceCalls = [];
+    languageSupport = null;
     messenger.setMockMethodCallHandler(device, (call) async {
       deviceCalls.add(call.method);
       return switch (call.method) {
         'isOnDeviceRecognitionAvailable' => offline,
         'hasMicrophonePermission' => permission,
+        'getSpeechSupport' => languageSupport,
         _ => null,
       };
     });
@@ -57,6 +60,95 @@ void main() {
 
   Future<bool> initialize() =>
       engine.initialize(onError: (_) {}, onStatus: (_) {});
+
+  test(
+    'unsupported requested locale is refused before starting recognition',
+    () async {
+      languageSupport = {
+        'status': 'known',
+        'installed': ['en-US'],
+        'supported': ['zh-CN'],
+        'pending': <String>[],
+      };
+      await expectLater(
+        initialize(),
+        throwsA(SpeechFailure.unsupportedLanguage),
+      );
+      expect(speechCalls.where((call) => call.method == 'listen'), isEmpty);
+    },
+  );
+
+  test(
+    'downloadable and pending models are distinct from installed models',
+    () async {
+      languageSupport = {
+        'status': 'known',
+        'installed': <String>[],
+        'supported': ['zh-TW'],
+        'pending': <String>[],
+      };
+      await expectLater(initialize(), throwsA(SpeechFailure.language));
+      languageSupport = {
+        'status': 'known',
+        'installed': <String>[],
+        'supported': <String>[],
+        'pending': ['zh-TW'],
+      };
+      await expectLater(initialize(), throwsA(SpeechFailure.language));
+      languageSupport = {
+        'status': 'known',
+        'installed': ['zh_tw'],
+        'supported': <String>[],
+        'pending': <String>[],
+      };
+      expect(await initialize(), isTrue);
+    },
+  );
+
+  test(
+    'support-query locale errors surface without trying the microphone',
+    () async {
+      languageSupport = {'status': 'error', 'error': 12};
+      await expectLater(
+        initialize(),
+        throwsA(SpeechFailure.unsupportedLanguage),
+      );
+      languageSupport = {'status': 'error', 'error': 13};
+      await expectLater(initialize(), throwsA(SpeechFailure.language));
+      languageSupport = {'status': 'unknown'};
+      expect(await initialize(), isTrue);
+    },
+  );
+
+  test(
+    'Traditional Mandarin alias is used for actual native recognition',
+    () async {
+      languageSupport = {
+        'status': 'known',
+        'installed': ['cmn-Hant-TW'],
+        'supported': <String>[],
+        'pending': <String>[],
+      };
+      expect(await initialize(), isTrue);
+      await engine.listen(localeId: 'zh-TW', onResult: (_, _) {});
+      final listen = speechCalls.lastWhere((call) => call.method == 'listen');
+      expect(listen.arguments['localeId'], 'cmn-Hant-TW');
+      expect(listen.arguments['onDevice'], isTrue);
+    },
+  );
+
+  test(
+    'a downloadable Traditional Mandarin alias requests model recovery',
+    () async {
+      languageSupport = {
+        'status': 'known',
+        'installed': <String>[],
+        'supported': ['cmn-Hant-TW'],
+        'pending': <String>[],
+      };
+      await expectLater(initialize(), throwsA(SpeechFailure.language));
+    },
+  );
 
   Future<void> nativeCallback(String method, Object arguments) async {
     final done = Completer<void>();

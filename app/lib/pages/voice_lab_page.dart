@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../voice/cer.dart';
 import '../voice/lab_script.dart';
 import '../voice/listener.dart';
+import '../voice/speech_vocabulary.dart';
 import '../widgets/notes.dart';
 
 /// Debug builds only: tries the phone's speech recognition (DEC-092), shows when a
@@ -21,11 +22,12 @@ class VoiceLabPage extends StatefulWidget {
 
 /// A script line read, and what was heard.
 class _Reading {
-  const _Reading(this.id, this.said, this.locale, this.heard);
+  const _Reading(this.id, this.said, this.locale, this.hints, this.heard);
 
   final String id;
   final String said;
   final String locale;
+  final bool hints;
   final Heard heard;
 
   int get length => normalize(said).runes.length;
@@ -38,13 +40,17 @@ class _Reading {
 class _VoiceLabPageState extends State<VoiceLabPage>
     with WidgetsBindingObserver {
   late final _listener = QuestionListener(
-    widget.engine ?? DeviceSpeechEngine(),
+    widget.engine ??
+        DeviceSpeechEngine(
+          vocabulary: () => _hints ? speechVocabulary : const [],
+        ),
   );
   String _locale = 'zh-TW';
   bool _script = false;
+  bool _hints = true;
   int _line = 0;
   Heard? _last;
-  final Map<String, _Reading> _readings = {};
+  final Map<(String, bool), _Reading> _readings = {};
 
   @override
   void initState() {
@@ -69,13 +75,20 @@ class _VoiceLabPageState extends State<VoiceLabPage>
   Future<void> _tap() async {
     if (_listener.listening) return _listener.finish();
     final line = _script ? labScript[_line] : null;
+    final hints = _hints;
     setState(() => _last = null);
     final heard = await _listener.listen(localeId: _locale);
     if (!mounted || heard == null) return;
     setState(() {
       _last = heard;
       if (line != null) {
-        _readings[line.$1] = _Reading(line.$1, line.$2, _locale, heard);
+        _readings[(line.$1, hints)] = _Reading(
+          line.$1,
+          line.$2,
+          _locale,
+          hints,
+          heard,
+        );
       }
     });
   }
@@ -94,7 +107,7 @@ class _VoiceLabPageState extends State<VoiceLabPage>
   /// CER over the lines read in a group: all edits over all characters said.
   String _groupCer(bool Function(int n) inGroup) {
     final read = _readings.values.where(
-      (r) => inGroup(int.parse(r.id.substring(4))),
+      (r) => r.hints == _hints && inGroup(int.parse(r.id.substring(4))),
     );
     final errors = read.fold(0, (sum, r) => sum + r.errors);
     final length = read.fold(0, (sum, r) => sum + r.length);
@@ -103,22 +116,24 @@ class _VoiceLabPageState extends State<VoiceLabPage>
 
   Future<void> _copy() async {
     final lines = [
-      'id\tlocale\treason\tcer\tfirst_words_s\tlast_words_to_end_s\t'
+      'id\tlocale\tvocabulary_hints\treason\tcer\tfirst_words_s\tlast_words_to_end_s\t'
           'final_wait_s\tfinal\tsaid\theard',
       for (final (id, _) in labScript)
-        if (_readings[id] case final r?)
-          [
-            r.id,
-            r.locale,
-            r.heard.reason.name,
-            (r.errors / r.length).toStringAsFixed(3),
-            _seconds(r.heard.firstWords).replaceAll(' s', ''),
-            _seconds(r.heard.lastWordsToEnd).replaceAll(' s', ''),
-            _seconds(r.heard.finalWait).replaceAll(' s', ''),
-            r.heard.finalArrived,
-            r.said,
-            r.heard.text,
-          ].join('\t'),
+        for (final hints in [false, true])
+          if (_readings[(id, hints)] case final r?)
+            [
+              r.id,
+              r.locale,
+              r.hints,
+              r.heard.reason.name,
+              (r.errors / r.length).toStringAsFixed(3),
+              _seconds(r.heard.firstWords).replaceAll(' s', ''),
+              _seconds(r.heard.lastWordsToEnd).replaceAll(' s', ''),
+              _seconds(r.heard.finalWait).replaceAll(' s', ''),
+              r.heard.finalArrived,
+              r.said,
+              r.heard.text,
+            ].join('\t'),
     ];
     await Clipboard.setData(ClipboardData(text: lines.join('\n')));
     if (mounted) {
@@ -149,7 +164,10 @@ class _VoiceLabPageState extends State<VoiceLabPage>
           final listening = _listener.listening;
           final line = _script ? labScript[_line] : null;
           final last = _last;
-          final reading = line == null ? null : _readings[line.$1];
+          final reading = line == null ? null : _readings[(line.$1, _hints)];
+          final readCount = _readings.values
+              .where((r) => r.hints == _hints)
+              .length;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
@@ -173,8 +191,23 @@ class _VoiceLabPageState extends State<VoiceLabPage>
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('Vocabulary hints'),
+                subtitle: const Text('Names and product terms'),
+                value: _hints,
+                onChanged: listening || _listener.starting
+                    ? null
+                    : (value) {
+                        _listener.clear();
+                        setState(() {
+                          _hints = value;
+                          _last = null;
+                        });
+                      },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('Read the script'),
-                subtitle: Text('${_readings.length}/${labScript.length} read'),
+                subtitle: Text('$readCount/${labScript.length} read'),
                 value: _script,
                 onChanged: listening
                     ? null
@@ -286,7 +319,7 @@ class _VoiceLabPageState extends State<VoiceLabPage>
                 ]),
                 const SizedBox(height: 8),
                 for (final (id, _) in labScript)
-                  if (_readings[id] case final r?)
+                  if (_readings[(id, _hints)] case final r?)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,

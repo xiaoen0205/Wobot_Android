@@ -10,6 +10,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:wobot/pages/voice_lab_page.dart';
 import 'package:wobot/voice/listener.dart';
 import 'package:wobot/voice/speech_failure.dart';
+import 'package:wobot/voice/speech_vocabulary.dart';
 
 import 'fake_speech.dart';
 
@@ -162,6 +163,50 @@ void main() {
     );
     await done.future;
   }
+
+  test(
+    'vocabulary hints reach the offline native recognition request',
+    () async {
+      await initialize();
+      await engine.listen(localeId: 'zh-TW', onResult: (_, _) {});
+      final call = speechCalls.lastWhere((call) => call.method == 'listen');
+      expect(call.arguments['contextualPhrases'], speechVocabulary);
+      expect(call.arguments['contextualPhrases'], contains('GRC'));
+      expect(call.arguments['onDevice'], isTrue);
+    },
+  );
+
+  test(
+    'turning hints off removes them and leaves recognized words unchanged',
+    () async {
+      var hints = true;
+      engine = DeviceSpeechEngine(
+        recognizer: speech,
+        vocabulary: () => hints ? speechVocabulary : const [],
+      );
+      await initialize();
+      await engine.listen(localeId: 'zh-TW', onResult: (_, _) {});
+      await engine.cancel();
+      hints = false;
+      String? words;
+      await engine.listen(
+        localeId: 'zh-TW',
+        onResult: (text, _) => words = text,
+      );
+      final call = speechCalls.lastWhere((call) => call.method == 'listen');
+      expect(call.arguments['contextualPhrases'], isNull);
+      await nativeCallback(
+        'textRecognition',
+        jsonEncode({
+          'alternates': [
+            {'recognizedWords': 'Grace is here', 'confidence': 0.9},
+          ],
+          'resultType': 2,
+        }),
+      );
+      expect(words, 'Grace is here');
+    },
+  );
 
   test(
     'native doneNoResult does not suppress a queued language error',

@@ -271,6 +271,24 @@ tap again. No microphone request occurs at sign-in or during text chat. Recordin
 stops when the app is hidden. Recognition errors never submit partial questions in
 Avatar mode.
 
+#### Vocabulary hints
+
+The shared recognizer supplies a small public vocabulary from the existing speech
+evaluation script (for example, GRC, WhizPad and WhizToys). These hints affect the
+recognizer's request; the app keeps the returned words unchanged.
+
+This uses the exactly pinned `speech_to_text` 7.6.0-beta.4 prerelease, whose native
+Android implementation forwards `contextualPhrases` on Android 13+. The 7.5.0 native
+implementation does not support them. Earlier Android versions ignore hints, and
+recognition services may choose not to use them. iOS uses its contextual strings;
+an iOS build still requires separate macOS validation.
+
+In **Voice lab**, toggle **Vocabulary hints** to compare the same phrase with hints
+on and off. **Read the script** retains separate readings and CER totals for each
+mode. **Copy results** includes a `vocabulary_hints` column and exports both modes,
+so a measured improvement can be distinguished from a device ignoring the hints.
+Include ordinary sentences as well as names when evaluating recognition quality.
+
 #### Emulator microphone
 
 Android's microphone permission and the emulator's host microphone access are

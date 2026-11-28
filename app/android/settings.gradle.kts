@@ -25,3 +25,16 @@ plugins {
 }
 
 include(":app")
+
+// The pinned upstream Android plugin sends a String[] where the recognition
+// service expects ArrayList<String>. Keep the focused Android fix version-bound.
+val speechLock = file("../pubspec.lock").readLines()
+    .dropWhile { it != "  speech_to_text:" }
+    .drop(1)
+    .takeWhile { it.startsWith("    ") }
+val speechVersion = speechLock.firstOrNull { it.trim().startsWith("version:") }
+    ?.substringAfter(":")?.trim()?.trim('"')
+check(speechVersion == "7.6.0-beta.4") {
+    "Review android/vendor/speech_to_text before changing speech_to_text versions."
+}
+project(":speech_to_text").projectDir = file("vendor/speech_to_text")

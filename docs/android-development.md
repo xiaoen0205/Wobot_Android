@@ -279,7 +279,11 @@ recognizer's request; the app keeps the returned words unchanged.
 
 This uses the exactly pinned `speech_to_text` 7.6.0-beta.4 prerelease, whose native
 Android implementation forwards `contextualPhrases` on Android 13+. The 7.5.0 native
-implementation does not support them. Earlier Android versions ignore hints, and
+implementation does not support them. A version-checked Android-only runtime patch
+under `android/vendor/speech_to_text` sends bias phrases as `ArrayList<String>`;
+the upstream beta sends a `String[]`, which the tested Google service rejected and
+ignored. Dart and other platforms still use the published package. Review this
+override before any dependency upgrade. Earlier Android versions ignore hints, and
 recognition services may choose not to use them. iOS uses its contextual strings;
 an iOS build still requires separate macOS validation.
 

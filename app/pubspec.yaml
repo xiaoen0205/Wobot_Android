@@ -48,6 +48,7 @@ dependencies:
   image_picker: ^1.2.4
   path_provider: ^2.1.6
   # Pinned for native contextualPhrases support; validate before changing versions.
+  # Its Android payload-type fix is in android/vendor/speech_to_text.
   speech_to_text: 7.6.0-beta.4
   audio_session: ^0.2.4
   shared_preferences: ^2.5.5

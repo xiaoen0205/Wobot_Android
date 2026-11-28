@@ -90,6 +90,7 @@ class _AvatarPageState extends State<AvatarPage> with WidgetsBindingObserver {
   /// transcript is open, or a screen reader moves through them.
   bool get _kept =>
       _session.state == AvatarState.listening ||
+      _session.state == AvatarState.reviewing ||
       _session.error != null ||
       _panel ||
       MediaQuery.accessibleNavigationOf(context);
@@ -215,6 +216,7 @@ class _AvatarPageState extends State<AvatarPage> with WidgetsBindingObserver {
   Widget _controls() {
     final session = _session;
     final listening = session.state == AvatarState.listening;
+    final reviewing = session.state == AvatarState.reviewing;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
@@ -240,6 +242,29 @@ class _AvatarPageState extends State<AvatarPage> with WidgetsBindingObserver {
             const Spacer(),
             _Status(session: session),
             const SizedBox(height: 16),
+            if (reviewing) ...[
+              Text(
+                session.draft ?? '',
+                textAlign: TextAlign.center,
+                maxLines: 5,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _act(session.talk),
+                    icon: const Icon(Icons.mic),
+                    label: const Text('Continue speaking'),
+                  ),
+                  TextButton(
+                    onPressed: () => _act(session.discardDraft),
+                    child: const Text('Discard question'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             if (session.canReadOn) ...[
               TextButton(
                 onPressed: () => _act(session.readOn),
@@ -248,17 +273,23 @@ class _AvatarPageState extends State<AvatarPage> with WidgetsBindingObserver {
               const SizedBox(height: 8),
             ],
             IconButton.filled(
-              tooltip: listening ? 'Send' : 'Speak',
+              tooltip: reviewing
+                  ? 'Send question'
+                  : listening
+                  ? 'Send'
+                  : 'Speak',
               iconSize: 32,
               style: IconButton.styleFrom(
                 fixedSize: const Size.square(72),
                 backgroundColor: WobotColors.accent,
                 foregroundColor: const Color(0xFF1A0E06),
               ),
-              icon: Icon(listening ? Icons.arrow_upward : Icons.mic),
+              icon: Icon(
+                listening || reviewing ? Icons.arrow_upward : Icons.mic,
+              ),
               onPressed: session.preparingMicrophone
                   ? null
-                  : () => _act(session.talk),
+                  : () => _act(reviewing ? session.sendDraft : session.talk),
             ),
           ],
         ),
@@ -324,6 +355,8 @@ class _Status extends StatelessWidget {
             ? 'Listening…'
             : session.words,
       AvatarState.waiting => 'Thinking…',
+      AvatarState.reviewing =>
+        'Finished speaking? Send your question or add more.',
       AvatarState.speaking => '',
       AvatarState.idle => 'Tap the microphone to ask.',
     };

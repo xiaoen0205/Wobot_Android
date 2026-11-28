@@ -348,13 +348,21 @@ its controls, and ask a short spoken question. Confirm recognition, readable tex
 audible playback and the avatar image. Ask another question while a reply is
 playing to interrupt only its audio; the earlier text should still finish.
 
+On Android, an automatically ended recording shows the recognized question for
+review instead of sending it immediately: the system recognizer can finalize
+during a short breath, even while the speaker intends to continue. Choose
+**Continue speaking** to append another recording, **Send question** to submit,
+or **Discard question** to start over. Leaving Avatar mode discards an unsent
+question. Tapping **Send** while recording still submits that question directly.
+This confirmation does not extend the native recognizer's recording window.
+
 Playback and synthesis failures show a message while retaining the transcript.
 Only sentences played to completion count as heard. Later audio for the failed
 reply is discarded until the next question. Microphone initialization ignores
 duplicate taps, and leaving during audio preparation prevents a late recording.
 
 The opt-in live playback test uses the existing signed-in account and active
-voice. It supplies two scripted transcripts, requests real backend speech, plays
+voice. It supplies and confirms two scripted transcripts, requests real backend speech, plays
 the returned audio through the phone, checks saved text, and deletes only its own
 new conversation. It does not record microphone audio or generate voice/avatar
 assets; spoken recognition and the visible avatar still require manual checks.

@@ -264,6 +264,21 @@ tap again. No microphone request occurs at sign-in or during text chat. Recordin
 stops when the app is hidden. Recognition errors never submit partial questions in
 Avatar mode.
 
+#### Emulator microphone
+
+Android's microphone permission and the emulator's host microphone access are
+separate. Before a spoken test, open the emulator's **Extended Controls >
+Microphone** page and enable **Enable Host Microphone Access** (called **Virtual
+microphone uses host audio input** in some versions). Without it the recognizer
+can listen successfully but receives no voice. The person using the computer
+must enable this privacy setting and handle any host OS permission request.
+See the [Android Emulator controls reference](https://developer.android.com/studio/run/emulator-extended-controls).
+
+Press `F1` in a standalone emulator to open Extended Controls, then select
+**Microphone**. Download an available offline language model before speaking.
+If a restored emulator's recognizer fails before starting after a model download,
+restart the Wobot app and retry; keep app data and the existing sign-in intact.
+
 Run the read-only native capability smoke test on a connected Android device:
 
 ```powershell

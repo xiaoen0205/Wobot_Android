@@ -256,7 +256,9 @@ class _AvatarPageState extends State<AvatarPage> with WidgetsBindingObserver {
                 foregroundColor: const Color(0xFF1A0E06),
               ),
               icon: Icon(listening ? Icons.arrow_upward : Icons.mic),
-              onPressed: () => _act(session.talk),
+              onPressed: session.preparingMicrophone
+                  ? null
+                  : () => _act(session.talk),
             ),
           ],
         ),
@@ -316,7 +318,11 @@ class _Status extends StatelessWidget {
     }
     final text = switch (session.state) {
       AvatarState.listening =>
-        session.words.isEmpty ? 'Listening…' : session.words,
+        session.preparingMicrophone
+            ? 'Preparing microphone…'
+            : session.words.isEmpty
+            ? 'Listening…'
+            : session.words,
       AvatarState.waiting => 'Thinking…',
       AvatarState.speaking => '',
       AvatarState.idle => 'Tap the microphone to ask.',

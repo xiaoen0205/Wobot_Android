@@ -126,6 +126,120 @@ void main() {
     await done;
   }
 
+  void spokenReply() => server.reply(
+    'POST /v1/conversations/c1/turns',
+    200,
+    sse([
+      ('accepted', {'turn_id': 't', 'attempt': 1}),
+      ('reply', {'text': 'A readable reply.'}),
+      ('speech', speech(0, 'A spoken reply.')),
+      ('completed', {'next': null}),
+    ]),
+  );
+
+  test(
+    'server speech errors keep text visible and never report unheard audio as played',
+    () async {
+      server.reply(
+        'POST /v1/conversations/c1/turns',
+        200,
+        sse([
+          ('accepted', {'turn_id': 't', 'attempt': 1}),
+          ('speech_error', {'index': 0}),
+          ('reply', {'text': 'The complete text is still here.'}),
+          ('speech', speech(1, 'Late audio is ignored.')),
+          ('completed', {'next': null}),
+        ]),
+      );
+      await ask('Hello');
+      await pumpEventQueue();
+      expect(chat.turns.single.text, 'The complete text is still here.');
+      expect(chat.turns.single.state, TurnState.completed);
+      expect(session.error, contains('could not be generated'));
+      expect(player.played, isEmpty);
+      expect(server.bodies['POST /v1/turns/${chat.turns.single.id}/playback'], {
+        'attempt': 1,
+        'heard': 0,
+        'stopped': true,
+      });
+    },
+  );
+
+  test(
+    'a local playback error is visible and can recover on the next question',
+    () async {
+      spokenReply();
+      player.playError = Exception('Decoder failed');
+      await ask('Hello');
+      await pumpEventQueue();
+      expect(session.error, SpeechQueue.playbackError);
+      expect(server.bodies['POST /v1/turns/${chat.turns.single.id}/playback'], {
+        'attempt': 1,
+        'heard': 0,
+        'stopped': true,
+      });
+      player.playError = null;
+      await ask('Try again');
+      expect(session.error, isNull);
+      expect(chat.turns.length, 2);
+    },
+  );
+
+  test(
+    'audio preparation failures are caught, block recording and can retry',
+    () async {
+      player.prepareError = Exception('Audio session failed');
+      await session.prepare();
+      await session.talk();
+      expect(session.error, contains('Audio playback could not start'));
+      expect(engine.onResult, isNull);
+      expect(chat.turns, isEmpty);
+      player.prepareError = null;
+      spokenReply();
+      await ask('Retry');
+      expect(session.error, isNull);
+    },
+  );
+
+  test(
+    'a second tap while microphone initialization is pending does not orphan the first',
+    () async {
+      engine.initialization = Completer<bool>();
+      spokenReply();
+      final first = session.talk();
+      await pumpEventQueue();
+      expect(session.preparingMicrophone, isTrue);
+      await session.talk();
+      engine.initialization!.complete(true);
+      await pumpEventQueue();
+      engine.say('Only one question', isFinal: true);
+      await first;
+      expect(chat.turns.length, 1);
+      expect(session.preparingMicrophone, isFalse);
+    },
+  );
+
+  test(
+    'leaving while audio is preparing does not start a late microphone',
+    () async {
+      player.preparation = Completer<void>();
+      final pending = session.talk();
+      await pumpEventQueue();
+      await session.pause();
+      player.preparation!.complete();
+      await pending;
+      expect(engine.onResult, isNull);
+      expect(session.state, AvatarState.idle);
+    },
+  );
+
+  test('a failed audio stop prevents opening the microphone', () async {
+    player.stopError = Exception('Audio stop failed');
+    await session.talk();
+    expect(session.error, SpeechQueue.playbackError);
+    expect(engine.onResult, isNull);
+  });
+
   test(
     'a question is sent in Avatar mode and its reply spoken, each sentence with its face',
     () async {

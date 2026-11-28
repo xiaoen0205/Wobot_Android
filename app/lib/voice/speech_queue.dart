@@ -44,10 +44,46 @@ abstract class SentencePlayer {
   Future<void> dispose();
 }
 
+/// The file-playback operations used by the device player, injectable in tests.
+abstract class SentenceAudioOutput {
+  Future<void> load(String path);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> dispose();
+}
+
+class _JustAudioOutput implements SentenceAudioOutput {
+  final _player = AudioPlayer();
+
+  @override
+  Future<void> load(String path) async {
+    await _player.setFilePath(path);
+  }
+
+  @override
+  Future<void> play() => _player.play();
+  @override
+  Future<void> pause() => _player.pause();
+  @override
+  Future<void> stop() => _player.stop();
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
 /// The phone's speaker. Each sentence is written to a file and played from it.
 class DeviceSentencePlayer implements SentencePlayer {
-  final _player = AudioPlayer();
+  DeviceSentencePlayer({
+    SentenceAudioOutput? output,
+    Future<Directory> Function()? temporary,
+  }) : _output = output ?? _JustAudioOutput(),
+       _temporary = temporary ?? getTemporaryDirectory;
+
+  final SentenceAudioOutput _output;
+  final Future<Directory> Function() _temporary;
   int _played = 0;
+  int _generation = 0;
+  bool _disposed = false;
 
   @override
   Future<void> prepare() async {
@@ -60,22 +96,35 @@ class DeviceSentencePlayer implements SentencePlayer {
 
   @override
   Future<void> play(Uint8List mp3) async {
-    final dir = await getTemporaryDirectory();
+    final generation = _generation;
+    bool current() => !_disposed && generation == _generation;
+    if (!current()) return;
+    final dir = await _temporary();
+    if (!current()) return;
     // Two files in turn: the one just played may still be open.
     final file = File('${dir.path}/speech-${_played++ % 2}.mp3');
     await file.writeAsBytes(mp3, flush: true);
-    await _player.setFilePath(file.path);
-    await _player.play(); // completes at the end, or when stopped
+    if (!current()) return;
+    await _output.load(file.path);
+    if (!current()) return;
+    await _output.play(); // completes at the end, or when stopped
     // A player stays playing after the end, and its next play() would return at once:
     // the next sentence would cut in on the one after, and only the last be heard.
-    await _player.pause();
+    if (current()) await _output.pause();
   }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() {
+    _generation++;
+    return _output.stop();
+  }
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() {
+    _disposed = true;
+    _generation++;
+    return _output.dispose();
+  }
 }
 
 /// Plays the sentences of a reply in the order they come, one after another, and
@@ -91,6 +140,11 @@ class SpeechQueue {
 
   /// Called as each sentence starts.
   void Function(Sentence sentence)? onStart;
+  void Function(String message)? onError;
+
+  static const playbackError =
+      'The voice reply could not be played. Check the phone’s audio output and try again. You can read the reply in the transcript.';
+  String? error;
 
   /// Sentences played to their end since the last stop.
   int heard = 0;
@@ -98,10 +152,13 @@ class SpeechQueue {
   int _generation = 0;
   bool _running = false;
   Completer<void>? _drained;
+  bool _disposed = false;
+  Future<void>? _disposing;
 
   Future<void> prepare() => _player.prepare();
 
   void add(Sentence sentence) {
+    if (_disposed || error != null) return;
     _waiting.add(sentence);
     if (!_running) unawaited(_run(_generation));
   }
@@ -114,13 +171,42 @@ class SpeechQueue {
 
   /// Stops at once and forgets what was waiting: an interruption (spec 22).
   Future<void> stop() async {
+    if (_disposed) return;
     _generation++;
+    final generation = _generation;
     _waiting.clear();
     _running = false;
     heard = 0;
+    error = null;
     playing.value = false;
     _settle();
-    await _player.stop();
+    try {
+      await _player.stop();
+    } on Exception {
+      if (generation == _generation && !_disposed) _fail(playbackError);
+    }
+  }
+
+  /// Ends only speech after a synthesis/playback failure; the text can continue.
+  Future<void> fail(String message) async {
+    if (_disposed || error != null) return;
+    _fail(message);
+    try {
+      await _player.stop();
+    } on Exception {
+      // The failure is already visible; a new question retries stopping first.
+    }
+  }
+
+  void _fail(String message) {
+    if (_disposed) return;
+    _generation++;
+    _waiting.clear();
+    _running = false;
+    playing.value = false;
+    error = message;
+    _settle();
+    onError?.call(message);
   }
 
   Future<void> _run(int generation) async {
@@ -133,6 +219,9 @@ class SpeechQueue {
         await _player.play(sentence.audio);
       } on Exception catch (e) {
         debugPrint('a sentence could not be played: $e');
+        if (generation != _generation || _disposed) return;
+        await fail(playbackError);
+        return;
       }
       if (generation != _generation) return; // stopped: stop() has said so
       heard++;
@@ -148,9 +237,17 @@ class SpeechQueue {
     if (drained != null && !drained.isCompleted) drained.complete();
   }
 
-  Future<void> dispose() async {
+  Future<void> dispose() => _disposing ??= _dispose();
+
+  Future<void> _dispose() async {
     await stop();
-    await _player.dispose();
-    playing.dispose();
+    _disposed = true;
+    try {
+      await _player.dispose();
+    } on Exception {
+      // The page has closed; all pending work has already been invalidated.
+    } finally {
+      playing.dispose();
+    }
   }
 }

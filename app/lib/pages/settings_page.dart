@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../voice/audio.dart';
 import '../voice/question_language.dart';
 import '../voice/voice_setup.dart';
+import '../widgets/build_information.dart';
 import 'avatar_setup_page.dart';
 import 'robot_lab_page.dart';
 import 'voice_lab_page.dart';
@@ -362,6 +363,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+          const BuildInformation(),
           if (kDebugMode) ...[
             const _Header('Developer'),
             _Section(

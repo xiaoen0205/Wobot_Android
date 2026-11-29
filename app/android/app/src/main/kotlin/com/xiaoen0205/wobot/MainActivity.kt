@@ -6,6 +6,7 @@ import io.flutter.plugin.common.MethodChannel
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -28,6 +29,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wobot/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getAppBuild" -> appBuild(result)
                     "isOnDeviceRecognitionAvailable" -> result.success(
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                             SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
@@ -50,6 +52,28 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appBuild(result: MethodChannel.Result) {
+        try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            result.success(mapOf(
+                "version" to (info.versionName ?: ""),
+                "number" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode
+                } else {
+                    info.versionCode.toLong()
+                },
+                "development" to ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            ))
+        } catch (e: Exception) {
+            result.error("build_unavailable", "Could not read the installed app version", null)
+        }
     }
 
     private fun finishDownload(status: String, generation: Int = downloadGeneration) {

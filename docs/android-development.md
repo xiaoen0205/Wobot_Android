@@ -1,13 +1,14 @@
 # Android development on Windows
 
 This fork starts from the upstream Flutter app and reuses the existing backend.
-The first milestone is Android Google sign-in and text chat. No local database,
-Cloud Run deployment or provider API key is needed for this milestone.
+Android Google sign-in, text chat, offline recognition and Avatar voice replies
+have been verified on a physical phone. Development uses the existing backend;
+no local database, Cloud Run deployment or provider API key is needed.
 
 ## Repository and tools
 
-- `origin` is your fork; `upstream` is the original repository. Work on
-  `feat/android-chat` and open pull requests against your own fork's `main`.
+- `origin` is your fork; `upstream` is the original repository. Start each feature
+  from the updated `main` and open pull requests against your own fork's `main`.
 - Keep Flutter at **3.44.6**, matching CI and Dart 3.12.2. Run
   `flutter pub get --enforce-lockfile` from `app/`; do not upgrade dependencies as
   part of setup.
@@ -28,11 +29,52 @@ To bring in upstream fixes later, first commit your work, then run from the root
 
 ```powershell
 git fetch upstream
-git switch feat/android-chat
+git switch main
+git pull --ff-only origin main
+git switch -c chore/sync-upstream
 git merge upstream/main
 ```
 
 This is a deliberate merge, not an automatic replacement of Android changes.
+
+## Package an Android test build
+
+`pubspec.yaml` is the source of the version and build number. Increase the build
+number for each build handed to a tester, keeping it greater than the installed
+build. Flutter maps these to Android's `versionName` and `versionCode`
+([Flutter versioning](https://docs.flutter.dev/deployment/android#update-the-apps-version-number)).
+Settings shows **App version** from the installed Android package, so it also
+reflects explicit Flutter build overrides. Debug packages are labeled
+**Development**. This display requires no account or backend request.
+
+After configuring the existing dedicated debug key and real Firebase/API details,
+run from `app/` in PowerShell:
+
+```powershell
+.\tool\build_android_test.ps1 -ValidateOnly
+.\tool\build_android_test.ps1
+```
+
+The command checks configuration without printing its values, builds a debug APK,
+and writes these files under the ignored `.local/builds/` directory:
+
+- An APK named with its version, build number, source revision and UTC timestamp.
+- JSON recording those build details and the APK's SHA-256, without backend URLs,
+  account emails or Firebase identifiers.
+- A `.sha256` checksum file for checking the APK after copying it.
+
+Uncommitted source changes are labeled `dirty` in the filename and JSON. The
+command does not install, publish or change signing keys. To update a connected
+test phone while retaining its data, use the same signing key and run:
+
+```powershell
+adb -s <ANDROID_DEVICE_ID> install -r <TEST_APK_PATH>
+```
+
+Keep the APK in the private testing handoff: it contains the compiled environment
+configuration. CI still builds with placeholder Firebase data and no backend URL;
+its build is a compilation check, not an authenticated test APK. Release signing
+and Play distribution require a separate setup.
 
 ## Information needed from the backend owner
 

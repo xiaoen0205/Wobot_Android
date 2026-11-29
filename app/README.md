@@ -1,6 +1,6 @@
 # Wobot app
 
-The Flutter client, iOS first; Android follows before the pilot. Signed in with
+The Flutter client for iOS and Android. Signed in with
 Google, an allowlisted account chats with the API: replies stream in, a reply can be
 stopped, copied or tried again, and past chats are kept, titled and deleted. In
 Settings it records the voice and takes the photo the cloud makes its voice and avatar
@@ -45,11 +45,13 @@ How the app keeps to the API's rules:
   support directory: a frame drawn again has a new hash, so no kept frame is ever
   stale. They go when the avatar is replaced or deleted, and at sign-out.
 - **A spoken question becomes text on the phone** (DEC-092): Apple's recognizer,
-  on the device, so the audio never leaves it. A question ends when no new words come
+  or Android's on-device recognizer, so the audio never leaves it. A question ends when no new words come
   for 1.8 s, on a tap, after 60 s, or after 10 s with no words; all four go through one
   finalize, so it is sent once, and nothing is sent when nothing was heard. Voice lab
   (Settings, debug builds) shows when and why a question ended, and measures CER against
   a script read aloud.
+  On Android, automatically ended questions wait for confirmation before sending;
+  Continue speaking appends another recording to the unsent question.
 - **Avatar mode needs the account's own avatar and voice** (MODE-004): the top-right
   button reads `/v1/me` each time, and says what to set up when either is missing.
   It speaks on the chat's own conversation, so back in Text the reply goes on there.
@@ -106,7 +108,9 @@ How the app keeps to the API's rules:
 
 For Android development on Windows against an existing Cloud Run backend, follow
 [Android development](../docs/android-development.md). The Android package is
-`com.xiaoen0205.wobot`; this fork's first milestone is Google sign-in and text chat.
+`com.xiaoen0205.wobot`; Google sign-in, text chat, offline recognition and Avatar
+voice replies have been verified on a physical phone. The development guide also
+covers versioned test APKs; Android Settings shows the installed app version.
 
 ### iOS
 

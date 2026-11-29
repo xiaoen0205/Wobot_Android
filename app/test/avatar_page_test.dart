@@ -26,7 +26,11 @@ void main() {
   late FakeEngine engine;
   late AvatarSession session;
 
-  Future<void> show(WidgetTester tester, {Robot? robot}) async {
+  Future<void> show(
+    WidgetTester tester, {
+    Robot? robot,
+    bool confirmRecognizedQuestion = false,
+  }) async {
     final server = FakeServer();
     final api = server.api();
     final chat = ChatController(api, HistoryController(api));
@@ -38,6 +42,7 @@ void main() {
       queue: SpeechQueue(FakePlayer()),
       locale: () async => 'zh-TW',
       robot: robot,
+      confirmRecognizedQuestion: confirmRecognizedQuestion,
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -68,6 +73,27 @@ void main() {
   }
 
   Finder control(String tooltip) => find.byTooltip(tooltip).hitTestable();
+
+  testWidgets('an automatically ended question stays visible for review', (
+    tester,
+  ) async {
+    await show(tester, confirmRecognizedQuestion: true);
+    await reveal(tester);
+    await tester.tap(control('Speak'));
+    await tester.pump();
+    await tester.pump();
+    engine.say('An unfinished question', isFinal: true);
+    await tester.pump();
+    await tester.pump(AvatarPage.hideAfter);
+    expect(find.text('An unfinished question'), findsOneWidget);
+    expect(control('Send question'), findsOneWidget);
+    expect(find.text('Continue speaking'), findsOneWidget);
+    await tester.tap(find.text('Discard question'));
+    await tester.pump();
+    expect(session.state, AvatarState.idle);
+    expect(session.draft, isNull);
+    await close(tester);
+  });
 
   testWidgets(
     'the first tap only shows the controls; they hide after a while',

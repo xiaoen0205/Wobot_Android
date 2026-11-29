@@ -341,6 +341,42 @@ The following still require a person on a suitable physical Android phone:
 - With downloaded models, repeat in airplane mode to verify offline recognition.
 - Disable system microphone access and check the error/recovery message.
 
+#### Avatar voice replies
+
+With an active voice and avatar, open Avatar mode from the chat toolbar, reveal
+its controls, and ask a short spoken question. Confirm recognition, readable text,
+audible playback and the avatar image. Ask another question while a reply is
+playing to interrupt only its audio; the earlier text should still finish.
+
+On Android, an automatically ended recording shows the recognized question for
+review instead of sending it immediately: the system recognizer can finalize
+during a short breath, even while the speaker intends to continue. Choose
+**Continue speaking** to append another recording, **Send question** to submit,
+or **Discard question** to start over. Leaving Avatar mode discards an unsent
+question. Tapping **Send** while recording still submits that question directly.
+This confirmation does not extend the native recognizer's recording window.
+
+Playback and synthesis failures show a message while retaining the transcript.
+Only sentences played to completion count as heard. Later audio for the failed
+reply is discarded until the next question. Microphone initialization ignores
+duplicate taps, and leaving during audio preparation prevents a late recording.
+
+The opt-in live playback test uses the existing signed-in account and active
+voice. It supplies and confirms two scripted transcripts, requests real backend speech, plays
+the returned audio through the phone, checks saved text, and deletes only its own
+new conversation. It does not record microphone audio or generate voice/avatar
+assets; spoken recognition and the visible avatar still require manual checks.
+
+```powershell
+flutter test integration_test/live_avatar_chat_test.dart -d <ANDROID_DEVICE_ID> `
+  --no-uninstall --dart-define-from-file=../.local/android.json `
+  --dart-define=RUN_LIVE_AVATAR_TESTS=true
+```
+
+Set `LIVE_TEST_EMAIL` in the ignored local configuration. Keep the phone unlocked,
+with media volume audible. Restore the normal debug APK with `adb install -r`
+after the integration test so the runner is replaced without clearing sign-in.
+
 Avatar generation, Bluetooth, Android face tracking, release signing and
 Play distribution are later milestones. The release build no longer falls back to
 the debug signing key. iOS changes require a separate macOS/Xcode verification.

@@ -19,6 +19,9 @@ enum AvatarState {
   /// Hearing a question: a tap sends it.
   listening,
 
+  /// Recognition ended automatically; the speaker confirms the question first.
+  reviewing,
+
   /// The question is sent and no sentence is heard yet: the avatar thinks.
   waiting,
 
@@ -42,11 +45,13 @@ class AvatarSession extends ChangeNotifier {
     required this._queue,
     required this._locale,
     this.robot,
+    this.confirmRecognizedQuestion = false,
     this.previousWait = const Duration(seconds: 15),
     this.hold = const Duration(milliseconds: 1600),
   }) {
     _chat.speech = _onSpeech;
     _queue.onStart = _onStart;
+    _queue.onError = _playbackFailed;
     _listener.addListener(notifyListeners);
   }
 
@@ -58,6 +63,12 @@ class AvatarSession extends ChangeNotifier {
 
   /// The robot the phone sits on, if any: connected while Avatar mode is open.
   final Robot? robot;
+
+  /// Some Android recognizers finalize during a breath. Never send that partial
+  /// question without the speaker's confirmation when this is enabled.
+  final bool confirmRecognizedQuestion;
+  String? _draft;
+  String? get draft => _draft;
 
   /// How long a question waits for the reply before it to be written, before that
   /// reply is stopped, keeping its words.
@@ -84,12 +95,15 @@ class AvatarSession extends ChangeNotifier {
   Completer<void>? _reading;
   Timer? _rest;
   bool _disposed = false;
+  bool _prepared = false;
+  Future<bool>? _preparing;
 
   /// Whether a sentence is being heard: the avatar's mouth moves only then.
   ValueListenable<bool> get speaking => _queue.playing;
 
   /// The words heard so far, while listening.
   String get words => _listener.words;
+  bool get preparingMicrophone => _listener.starting;
 
   /// The language used for the last microphone attempt, including its recovery.
   String? get speechLocale => _speechLocale;
@@ -100,16 +114,48 @@ class AvatarSession extends ChangeNotifier {
 
   /// Sets the phone up to play speech, before the first question, and starts
   /// looking for the robot.
-  Future<void> prepare() {
+  Future<void> prepare() async {
     unawaited(robot?.open());
-    return _queue.prepare();
+    await _prepareAudio();
+  }
+
+  Future<bool> _prepareAudio() {
+    if (_disposed) return Future.value(false);
+    if (_prepared) return Future.value(true);
+    return _preparing ??= () async {
+      try {
+        await _queue.prepare();
+        _prepared = !_disposed;
+        return _prepared;
+      } on Exception {
+        if (!_disposed) {
+          _idle(
+            error:
+                'Audio playback could not start. Check the phone’s audio output and try again.',
+          );
+        }
+        return false;
+      } finally {
+        _preparing = null;
+      }
+    }();
   }
 
   /// The one button: sends the question being heard, or stops what is being said
   /// and listens.
   Future<void> talk() async {
     if (_listener.listening) return _listener.finish();
-    await _silence();
+    if (_listener.starting) return;
+    final preparingGeneration = _generation;
+    if (!await _prepareAudio() ||
+        _disposed ||
+        preparingGeneration != _generation) {
+      return;
+    }
+    if (!await _silence()) return;
+    if (_queue.error != null || _disposed) return;
+    final prefix = _draft;
+    _draft = null;
     final generation = _generation;
     _set(AvatarState.listening, 'neutral');
     robot?.listening();
@@ -119,10 +165,48 @@ class AvatarSession extends ChangeNotifier {
     final heard = await _listener.listen(localeId: locale);
     if (generation != _generation) return;
     if (heard == null || _listener.error != null) {
+      if (prefix != null) {
+        _draft = prefix;
+        _review(error: _listener.error);
+        return;
+      }
       return _idle(error: _listener.error);
     }
-    if (heard.empty) return _idle(error: 'No speech detected. Try again.');
-    await _ask(heard.text, generation);
+    if (heard.empty) {
+      if (prefix != null) {
+        _draft = prefix;
+        return _review(error: 'No new speech detected. Your question is kept.');
+      }
+      return _idle(error: 'No speech detected. Try again.');
+    }
+    final text = [?prefix, heard.text.trim()].join(' ');
+    if (confirmRecognizedQuestion && heard.reason != EndReason.manual) {
+      _draft = text;
+      return _review();
+    }
+    await _ask(text, generation);
+  }
+
+  /// Sends only after the speaker has confirmed an automatically ended question.
+  Future<void> sendDraft() async {
+    if (_disposed || state != AvatarState.reviewing) return;
+    final text = _draft;
+    if (text == null || !await _silence() || _queue.error != null) return;
+    _draft = null;
+    await _ask(text, _generation);
+  }
+
+  void discardDraft() {
+    if (state != AvatarState.reviewing) return;
+    _generation++;
+    _draft = null;
+    _idle();
+  }
+
+  void _review({String? error}) {
+    this.error = error;
+    robot?.idle(error: error != null);
+    _set(AvatarState.reviewing, 'neutral');
   }
 
   /// Reads the next items of the last list reply (DEC-096).
@@ -130,7 +214,8 @@ class AvatarSession extends ChangeNotifier {
     final turn = _last;
     final from = turn?.next;
     if (turn == null || from == null) return;
-    await _silence();
+    if (!await _silence()) return;
+    if (_queue.error != null || _disposed) return;
     final generation = _generation;
     _set(AvatarState.waiting, 'neutral');
     robot?.waiting();
@@ -143,7 +228,7 @@ class AvatarSession extends ChangeNotifier {
         abort: abort.future,
       )) {
         if (generation != _generation) return;
-        if (event.name == 'speech') _queue.add(Sentence.fromEvent(event.data));
+        _speechEvent(event);
         if (event.name == 'completed') turn.next = event.data['next'] as int?;
       }
     } on http.RequestAbortedException {
@@ -153,17 +238,25 @@ class AvatarSession extends ChangeNotifier {
       return;
     }
     await _queue.idle;
-    if (generation == _generation) _rested();
+    if (generation == _generation) {
+      if (_queue.error case final message?) {
+        _idle(error: message);
+      } else {
+        _rested();
+      }
+    }
   }
 
   /// Out of sight, or leaving for Text: nothing is heard or played any more. The
   /// text of a reply being written goes on.
   Future<void> pause() async {
+    _draft = null;
     // Not awaited: an unreachable robot must not hold up leaving.
     unawaited(robot?.pause());
-    await _silence();
+    if (!await _silence()) return;
+    final generation = _generation;
     await _listener.cancel();
-    _idle();
+    if (generation == _generation) _idle(error: _queue.error);
   }
 
   Future<void> _ask(String text, int generation) async {
@@ -178,11 +271,15 @@ class AvatarSession extends ChangeNotifier {
     if (generation != _generation) return;
     if (turn.state != TurnState.completed) {
       _speaking = null;
-      return _idle(error: turn.error);
+      return _idle(error: turn.error ?? _queue.error);
     }
     await _queue.idle;
     if (generation != _generation) return;
     _speaking = null;
+    if (_queue.error case final message?) {
+      _report(turn, heard: _queue.heard, stopped: true);
+      return _idle(error: message);
+    }
     _report(turn, heard: _queue.heard);
     _rested();
   }
@@ -202,8 +299,9 @@ class AvatarSession extends ChangeNotifier {
   }
 
   /// Stops what is being said, at once, here first: the server hears of it after.
-  Future<void> _silence() async {
+  Future<bool> _silence() async {
     _generation++;
+    final generation = _generation;
     _rest?.cancel();
     error = null;
     final reading = _reading;
@@ -214,11 +312,30 @@ class AvatarSession extends ChangeNotifier {
     final heard = _queue.heard;
     await _queue.stop();
     if (turn != null) _report(turn, heard: heard, stopped: true);
+    return !_disposed && generation == _generation;
   }
 
   void _onSpeech(ChatTurn turn, SseEvent event) {
-    if (!identical(turn, _speaking) || event.name != 'speech') return;
-    _queue.add(Sentence.fromEvent(event.data));
+    if (!identical(turn, _speaking)) return;
+    _speechEvent(event);
+  }
+
+  void _speechEvent(SseEvent event) {
+    if (event.name == 'speech') _queue.add(Sentence.fromEvent(event.data));
+    if (event.name == 'speech_error') {
+      unawaited(
+        _queue.fail(
+          'The voice reply could not be generated. You can read the reply in the transcript and try again.',
+        ),
+      );
+    }
+  }
+
+  void _playbackFailed(String message) {
+    if (_disposed) return;
+    final turn = _speaking;
+    if (turn != null) _report(turn, heard: _queue.heard, stopped: true);
+    _idle(error: message);
   }
 
   void _onStart(Sentence sentence) {
@@ -291,6 +408,7 @@ class AvatarSession extends ChangeNotifier {
     _rest?.cancel();
     if (_chat.speech == _onSpeech) _chat.speech = null;
     _listener.removeListener(notifyListeners);
+    _queue.onError = null;
     _listener.dispose();
     unawaited(_queue.dispose());
     unawaited(robot?.dispose());

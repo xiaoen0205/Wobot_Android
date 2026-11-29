@@ -58,17 +58,25 @@ class FakePlayer implements SentencePlayer {
   bool held = false;
   final played = <Uint8List>[];
   int stops = 0;
+  Exception? prepareError;
+  Exception? playError;
+  Exception? stopError;
+  Completer<void>? preparation;
   Completer<void>? _playing;
 
   /// The sentences played, by the text their audio holds.
   List<String> get said => [for (final a in played) String.fromCharCodes(a)];
 
   @override
-  Future<void> prepare() async {}
+  Future<void> prepare() async {
+    if (prepareError case final error?) throw error;
+    await preparation?.future;
+  }
 
   @override
   Future<void> play(Uint8List mp3) {
     played.add(mp3);
+    if (playError case final error?) throw error;
     final playing = _playing = Completer<void>();
     if (!held) Timer(lasts, finish);
     return playing.future;
@@ -82,9 +90,10 @@ class FakePlayer implements SentencePlayer {
   @override
   Future<void> stop() async {
     stops++;
+    if (stopError case final error?) throw error;
     finish();
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async => finish();
 }

@@ -271,6 +271,28 @@ tap again. No microphone request occurs at sign-in or during text chat. Recordin
 stops when the app is hidden. Recognition errors never submit partial questions in
 Avatar mode.
 
+#### Vocabulary hints
+
+The shared recognizer supplies a small public vocabulary from the existing speech
+evaluation script (for example, GRC, WhizPad and WhizToys). These hints affect the
+recognizer's request; the app keeps the returned words unchanged.
+
+This uses the exactly pinned `speech_to_text` 7.6.0-beta.4 prerelease, whose native
+Android implementation forwards `contextualPhrases` on Android 13+. The 7.5.0 native
+implementation does not support them. A version-checked Android-only runtime patch
+under `android/vendor/speech_to_text` sends bias phrases as `ArrayList<String>`;
+the upstream beta sends a `String[]`, which the tested Google service rejected and
+ignored. Dart and other platforms still use the published package. Review this
+override before any dependency upgrade. Earlier Android versions ignore hints, and
+recognition services may choose not to use them. iOS uses its contextual strings;
+an iOS build still requires separate macOS validation.
+
+In **Voice lab**, toggle **Vocabulary hints** to compare the same phrase with hints
+on and off. **Read the script** retains separate readings and CER totals for each
+mode. **Copy results** includes a `vocabulary_hints` column and exports both modes,
+so a measured improvement can be distinguished from a device ignoring the hints.
+Include ordinary sentences as well as names when evaluating recognition quality.
+
 #### Emulator microphone
 
 Android's microphone permission and the emulator's host microphone access are
@@ -296,6 +318,20 @@ flutter test integration_test/android_voice_test.dart -d <ANDROID_DEVICE_ID> `
 This checks native channels and, on unsupported devices, the real lab's guidance
 without granting permission or recording audio. Reinstall the normal debug APK
 afterward with `adb install -r` to preserve sign-in.
+
+After manually granting microphone permission and downloading the selected model,
+the opt-in session test briefly opens the real microphone and checks three
+cancel/restart cycles without backend requests, saved audio or exported text:
+
+```powershell
+flutter test integration_test/android_speech_session_test.dart -d <ANDROID_DEVICE_ID> `
+  --no-uninstall --dart-define-from-file=../.local/android.json `
+  --dart-define=RUN_LIVE_SPEECH_TESTS=true
+```
+
+Keep the phone unlocked and connected. It defaults to `zh-TW`; override
+`LIVE_SPEECH_LOCALE` for a different installed model. Restore the normal APK after
+the integration runner finishes, preserving app data with `adb install -r`.
 
 The following still require a person on a suitable physical Android phone:
 

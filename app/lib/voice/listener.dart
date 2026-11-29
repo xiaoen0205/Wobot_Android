@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import 'speech_failure.dart';
 import 'speech_locale.dart';
+import 'speech_vocabulary.dart';
 
 /// The phone's speech recognizer, so a test can stand in for it.
 abstract class SpeechEngine {
@@ -34,10 +35,14 @@ abstract class SpeechEngine {
 /// Apple's Speech framework on iOS, SpeechRecognizer on Android, recognizing on the
 /// phone: the audio never leaves it (DEC-092).
 class DeviceSpeechEngine implements SpeechEngine {
-  DeviceSpeechEngine({SpeechToText? recognizer})
-    : _speech = recognizer ?? SpeechToText();
+  DeviceSpeechEngine({
+    SpeechToText? recognizer,
+    List<String> Function()? vocabulary,
+  }) : _speech = recognizer ?? SpeechToText(),
+       _vocabulary = vocabulary ?? (() => speechVocabulary);
 
   final SpeechToText _speech;
+  final List<String> Function() _vocabulary;
   static const _device = MethodChannel('wobot/device');
   String? _requestedLocale;
   String? _recognitionLocale;
@@ -127,6 +132,7 @@ class DeviceSpeechEngine implements SpeechEngine {
         partialResults: true,
         listenMode: ListenMode.dictation,
         cancelOnError: true,
+        contextualPhrases: _vocabulary(),
       ),
     );
   }

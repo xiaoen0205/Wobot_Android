@@ -7,6 +7,7 @@ import 'package:wobot_faces/wobot_faces.dart';
 import 'director.dart';
 import 'link.dart';
 import 'pose_model.dart';
+import 'protocol.dart';
 import 'tracker.dart';
 
 /// The robot in Avatar mode (spec 26): found and connected by itself when the mode
@@ -44,13 +45,22 @@ class Robot {
   final camera = ValueNotifier<String?>(null);
 
   StreamSubscription<FaceFrame>? _watching;
+  Future<void> _cameraClosed = Future.value();
+  int _cameraGeneration = 0;
+  bool _startingCamera = false;
 
   ValueListenable<RobotStatus> get status => link.status;
 
   Future<void> open() => link.open();
 
   /// Looks again, after a tap on the robot's status.
-  Future<void> retry() => link.retry();
+  Future<void> retry() async {
+    if (link.connected) {
+      await _watch();
+    } else {
+      await link.retry();
+    }
+  }
 
   /// The user speaks.
   void listening() => director.listening();
@@ -88,7 +98,7 @@ class Robot {
   void _connected() {
     director.connected();
     tracker.reset();
-    _watch();
+    unawaited(_watch());
   }
 
   /// The camera is on only while a robot is there to turn.
@@ -98,21 +108,34 @@ class Robot {
 
   void _hold() => tracker.hold = director.holding.value;
 
-  void _watch() {
+  Future<void> _watch() async {
     final source = faces;
-    if (source == null || _watching != null) return;
+    if (source == null || _watching != null || _startingCamera) return;
+    final generation = ++_cameraGeneration;
+    _startingCamera = true;
+    await _cameraClosed;
+    if (generation != _cameraGeneration || !link.connected) return;
+    _startingCamera = false;
     camera.value = null;
     _watching = source.frames().listen(
-      tracker.see,
+      (frame) {
+        if (generation == _cameraGeneration && link.connected) {
+          tracker.see(frame);
+        }
+      },
       onError: (Object error) {
+        if (generation != _cameraGeneration) return;
         camera.value = error is PlatformException ? error.message : '$error';
         _unwatch();
+        link.send(const LookAt(0, 0));
       },
     );
   }
 
   void _unwatch() {
-    unawaited(_watching?.cancel());
+    _cameraGeneration++;
+    _startingCamera = false;
+    _cameraClosed = _watching?.cancel() ?? _cameraClosed;
     _watching = null;
   }
 }

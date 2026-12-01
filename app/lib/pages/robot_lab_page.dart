@@ -28,7 +28,8 @@ class RobotLabPage extends StatefulWidget {
   State<RobotLabPage> createState() => _RobotLabPageState();
 }
 
-class _RobotLabPageState extends State<RobotLabPage> {
+class _RobotLabPageState extends State<RobotLabPage>
+    with WidgetsBindingObserver {
   late final RobotLink _link =
       widget.link ?? RobotLink(UniversalBleTransport(), PhoneRobotMemory());
   late final Director _director = Director(_send);
@@ -41,6 +42,8 @@ class _RobotLabPageState extends State<RobotLabPage> {
   );
   late final FaceSource? _faces = widget.faces ?? phoneFaceSource();
   StreamSubscription<FaceFrame>? _watching;
+  Future<void> _cameraClosed = Future.value();
+  int _cameraGeneration = 0;
   FaceFrame? _frame;
   String? _cameraError;
 
@@ -58,6 +61,8 @@ class _RobotLabPageState extends State<RobotLabPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _link.status.addListener(_connectionChanged);
     _link.onConnected = () {
       _director.connected();
       _tracker.reset();
@@ -67,17 +72,40 @@ class _RobotLabPageState extends State<RobotLabPage> {
 
   void _hold() => _tracker.hold = _director.holding.value;
 
-  void _watch(bool on) {
-    unawaited(_watching?.cancel());
+  void _connectionChanged() {
+    if (!_link.connected && _watching != null) unawaited(_watch(false));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) {
+      unawaited(_watch(false));
+      _director.stop();
+      _script++;
+      unawaited(_link.close());
+    }
+  }
+
+  Future<void> _watch(bool on) async {
+    final generation = ++_cameraGeneration;
+    final previous = _watching;
     _watching = null;
     setState(() {
       _frame = null;
       _cameraError = null;
+      if (!on) _aim = false;
     });
+    _cameraClosed = previous?.cancel() ?? _cameraClosed;
+    await _cameraClosed;
+    if (!mounted || generation != _cameraGeneration) return;
     final source = _faces;
-    if (!on || source == null) return;
+    if (!on || source == null || !_link.connected) {
+      if (_link.connected) _send(const LookAt(0, 0));
+      return;
+    }
     _watching = source.frames().listen(
       (frame) {
+        if (!mounted || generation != _cameraGeneration) return;
         _tracker.see(frame);
         final now = DateTime.now();
         _frameTimes
@@ -86,17 +114,24 @@ class _RobotLabPageState extends State<RobotLabPage> {
         if (mounted) setState(() => _frame = frame);
       },
       onError: (Object error) {
-        if (!mounted) return;
+        if (!mounted || generation != _cameraGeneration) return;
+        _cameraGeneration++;
+        _cameraClosed = _watching?.cancel() ?? _cameraClosed;
         setState(() {
           _cameraError = error is PlatformException ? error.message : '$error';
           _watching = null;
+          _aim = false;
         });
+        if (_link.connected) _send(const LookAt(0, 0));
       },
     );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _link.status.removeListener(_connectionChanged);
+    _cameraGeneration++;
     unawaited(_watching?.cancel());
     _director.holding.removeListener(_hold);
     _script++;
@@ -359,14 +394,17 @@ class _RobotLabPageState extends State<RobotLabPage> {
         subtitle: _faces == null
             ? const Text('Face tracking is not available on this platform yet.')
             : null,
-        onChanged: _faces == null ? null : _watch,
+        onChanged: _faces == null || !connected ? null : _watch,
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Turn the robot toward the face'),
         value: _aim,
-        onChanged: connected && _faces != null
-            ? (on) => setState(() => _aim = on)
+        onChanged: connected && _faces != null && _watching != null
+            ? (on) {
+                setState(() => _aim = on);
+                if (!on) _send(const LookAt(0, 0));
+              }
             : null,
       ),
       if (_cameraError case final error?)

@@ -308,26 +308,37 @@ class _RobotButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<RobotStatus>(
-      valueListenable: robot.status,
-      builder: (context, status, _) => IconButton(
-        tooltip: status.message,
-        icon: Icon(
-          status.connected ? Icons.smart_toy : Icons.smart_toy_outlined,
-          color: status.connected ? WobotColors.accent : WobotColors.muted,
-        ),
-        onPressed: () {
-          onTap();
-          var said = status;
-          if (status.retryable) {
-            unawaited(robot.retry());
-            said = const RobotStatus(RobotState.searching);
-          }
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(content: Text(said.message)));
-        },
-      ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([robot.status, robot.camera]),
+      builder: (context, _) {
+        final status = robot.status.value;
+        final cameraError = robot.camera.value;
+        final message = cameraError ?? status.message;
+        return IconButton(
+          tooltip: message,
+          icon: Icon(
+            status.connected ? Icons.smart_toy : Icons.smart_toy_outlined,
+            color: cameraError != null
+                ? WobotColors.danger
+                : status.connected
+                ? WobotColors.accent
+                : WobotColors.muted,
+          ),
+          onPressed: () {
+            onTap();
+            var said = message;
+            if (status.retryable || (status.connected && cameraError != null)) {
+              unawaited(robot.retry());
+              if (cameraError == null) {
+                said = const RobotStatus(RobotState.searching).message;
+              }
+            }
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(content: Text(said)));
+          },
+        );
+      },
     );
   }
 }

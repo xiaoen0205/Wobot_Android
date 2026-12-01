@@ -69,11 +69,15 @@ abstract class FaceSource {
   Stream<FaceFrame> frames();
 }
 
-/// Only iOS has a native face detector in this workspace so far.
+/// Native detection is available on Android and iOS; other platforms have none.
 FaceSource? phoneFaceSource() =>
-    defaultTargetPlatform == TargetPlatform.iOS ? PhoneFaceSource() : null;
+    !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)
+    ? PhoneFaceSource()
+    : null;
 
-/// The phone's front camera, with faces found on the phone (iOS: Apple's Vision).
+/// Faces found on the phone: MediaPipe on Android, Apple's Vision on iOS.
 class PhoneFaceSource implements FaceSource {
   static const _channel = EventChannel('wobot/faces');
 

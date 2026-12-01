@@ -59,6 +59,13 @@ class UniversalBleTransport implements BleTransport {
 
   @override
   Future<Bluetooth> bluetooth() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await UniversalBle.requestPermissions();
+      } on Exception {
+        return Bluetooth.denied;
+      }
+    }
     final now = _of(await UniversalBle.getBluetoothAvailabilityState());
     if (now != Bluetooth.unknown) return now;
     // Unknown until the user answers the system's question about Bluetooth.

@@ -12,9 +12,9 @@ void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
   test(
-    'Android connects a robot without opening the iOS camera channel',
+    'unsupported desktop platforms connect without opening a camera channel',
     () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       final ble = FakeBle()
         ..inReach.add(const FoundRobot('near', 'Wobot-Robot-AAAA', -40));
       final robot = Robot(
@@ -33,36 +33,38 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Android face controls are disabled instead of calling native iOS',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final link = RobotLink(FakeBle(), FakeMemory());
-      await tester.pumpWidget(MaterialApp(home: RobotLabPage(link: link)));
+  testWidgets('unsupported desktop face controls are disabled', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final link = RobotLink(FakeBle(), FakeMemory());
+    await tester.pumpWidget(MaterialApp(home: RobotLabPage(link: link)));
 
-      final camera = find.widgetWithText(
-        SwitchListTile,
-        'Watch the front camera',
-      );
-      await tester.scrollUntilVisible(
-        camera,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(tester.widget<SwitchListTile>(camera).onChanged, isNull);
-      expect(
-        find.text('Face tracking is not available on this platform yet.'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
+    final camera = find.widgetWithText(
+      SwitchListTile,
+      'Watch the front camera',
+    );
+    await tester.scrollUntilVisible(
+      camera,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<SwitchListTile>(camera).onChanged, isNull);
+    expect(
+      find.text('Face tracking is not available on this platform yet.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      debugDefaultTargetPlatformOverride = null;
-    },
-  );
+    await tester.pumpWidget(const SizedBox.shrink());
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   test('iOS keeps its native face source', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(phoneFaceSource(), isA<PhoneFaceSource>());
+  });
+
+  test('Android uses the CameraX/MediaPipe face source', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     expect(phoneFaceSource(), isA<PhoneFaceSource>());
   });
 }

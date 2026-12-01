@@ -201,8 +201,8 @@ the real project. Never replace real configuration with the placeholders.
 
 App CI runs formatting, analysis, tests and the Android debug build using the fake
 configuration. It cannot verify Google sign-in or the backend. Its APK has no API
-URL. The upstream iOS camera channel is not opened on Android, and Robot lab shows
-face tracking as unavailable.
+URL. Android uses its own CameraX/MediaPipe plugin for the shared face channel;
+it does not invoke the iOS Vision implementation.
 
 On Windows, use `flutter test --concurrency=1` if the existing voice setup tests
 race while removing temporary files in parallel. CI runs the suite on Linux.
@@ -419,6 +419,48 @@ Set `LIVE_TEST_EMAIL` in the ignored local configuration. Keep the phone unlocke
 with media volume audible. Restore the normal debug APK with `adb install -r`
 after the integration test so the runner is replaced without clearing sign-in.
 
-Avatar generation, Bluetooth, Android face tracking, release signing and
+Avatar generation, release signing and
 Play distribution are later milestones. The release build no longer falls back to
 the debug signing key. iOS changes require a separate macOS/Xcode verification.
+
+## Android face tracking and the robot
+
+The Android implementation reuses the earlier GRChat project's CameraX/MediaPipe
+Face Landmarker pipeline. Geometry is supplied to Wobot's existing `GazeTracker`,
+which composes gaze with conversation gestures and sends bounded `L` commands.
+The stage-3 Pico W firmware already supports this wire format; no firmware change
+or flash is required. The package includes a generic offline model, not personal
+images or recordings. Camera frames are neither saved nor sent to the backend.
+
+On Android 12+, Wobot requests **Nearby devices** when connecting, with
+`BLUETOOTH_SCAN` declared `neverForLocation` and `BLUETOOTH_CONNECT`. Android
+11 and below require the legacy Bluetooth/location permissions. Camera is requested
+only when tracking starts after a connection. See
+[Android Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions).
+
+Physical acceptance, with the phone connected to the computer:
+
+1. Power on the Pico W without the phone mounted, as `firmware/README.md` directs;
+   let it attach at neutral before mounting the phone. Retain the measured limits.
+2. In **Settings > Developer > Robot lab**, choose **Connect** and personally
+   answer the Nearby devices prompt. Confirm the `Wobot-Robot-*` connection.
+3. Turn on **Watch the front camera** and personally answer the Camera prompt.
+   Confirm face bounds, frame rate and latency. Without a connected robot this
+   switch is disabled.
+4. Turn on **Turn the robot toward the face**, then move a little left/right and
+   up/down inside the safe range. Confirm the direction on the actual rig. Gaze
+   uses `L`, not repeated `M` moves; the two command layers remain independent.
+5. Cover the camera: after five seconds without a face it should look ahead. Turn
+   tracking off: `L 0 0` is sent. Disconnect or background the app: the camera
+   stops and `X` returns the head to neutral; lease expiry also covers lost links.
+6. Retry the camera after a denial, restart tracking, and verify it resumes without
+   reconnecting unnecessarily. Robot lab does not resume camera/motion by itself
+   after returning from the background.
+7. In Avatar mode, the remembered robot connects and face tracking starts alongside
+   speech input and playback. Ask a question and confirm both voice and tracking.
+   A camera error appears on the robot button; tap it to see the reason and retry.
+
+Face recognition here means finding a face's location, not identifying a person.
+Computed firmware status is a commanded pose, not physical position feedback.
+Hardware direction, range and coexistence with speech require physical testing;
+unit tests alone cannot establish those results.

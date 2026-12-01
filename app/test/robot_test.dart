@@ -4,23 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wobot/robot/link.dart';
 import 'package:wobot/robot/robot.dart';
-import 'package:wobot_faces/wobot_faces.dart';
 
 import 'fake_robot.dart';
-
-/// A camera that counts who watches it.
-class FakeFaces implements FaceSource {
-  StreamController<FaceFrame>? controller;
-  int opened = 0;
-
-  bool get watched => controller != null && controller!.hasListener;
-
-  @override
-  Stream<FaceFrame> frames() {
-    opened++;
-    return (controller = StreamController<FaceFrame>()).stream;
-  }
-}
+import 'fake_faces.dart';
 
 void main() {
   late FakeBle ble;
@@ -47,12 +33,14 @@ void main() {
   test('the camera is on only while a robot is connected', () async {
     expect(faces.opened, 0);
     await robot.open();
+    await until(() => faces.watched);
     expect(faces.watched, isTrue);
 
     await robot.pause();
     expect(faces.watched, isFalse);
 
     await robot.open();
+    await until(() => faces.watched);
     expect(faces.opened, 2);
     ble.drop('near');
     await until(() => !faces.watched);
@@ -60,6 +48,7 @@ void main() {
 
   test('a refused camera is said, and the robot moves on without it', () async {
     await robot.open();
+    await until(() => faces.watched);
     faces.controller!.addError(
       PlatformException(code: 'camera_denied', message: 'No camera.'),
     );
@@ -75,4 +64,38 @@ void main() {
     robot.idle();
     expect(robot.tracker.hold, isFalse);
   });
+
+  test('a new camera waits for the previous native cancellation', () async {
+    await robot.open();
+    await until(() => faces.watched);
+    final closing = faces.closing = Completer<void>();
+    try {
+      await robot.pause();
+      await robot.open();
+      expect(faces.opened, 1);
+      closing.complete();
+      await until(() => faces.opened == 2);
+      expect(faces.watched, isTrue);
+    } finally {
+      if (!closing.isCompleted) closing.complete();
+    }
+  });
+
+  test(
+    'a camera failure looks ahead and can retry without disconnecting',
+    () async {
+      await robot.open();
+      await until(() => faces.watched);
+      faces.controller!.addError(
+        PlatformException(code: 'camera_denied', message: 'Camera denied.'),
+      );
+      await until(() => robot.camera.value != null);
+      await until(() => ble.written.contains('L 0 0'));
+      await robot.retry();
+      expect(faces.opened, 2);
+      expect(faces.watched, isTrue);
+      expect(robot.camera.value, isNull);
+      expect(robot.status.value.connected, isTrue);
+    },
+  );
 }

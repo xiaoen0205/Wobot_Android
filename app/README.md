@@ -15,7 +15,7 @@ from; in Avatar mode the avatar speaks the replies in that voice.
 | `lib/voice/` | `VoiceSetupController`, and the microphone and speaker it records and plays with; `QuestionListener`, which turns a spoken question into text on the phone; `SpeechQueue`, which plays a reply's sentences in order; the question language; Voice lab's script and CER |
 | `lib/avatar/` | `AvatarSetupController`, the 21 frame keys, and the frames kept on the device; `AvatarSession`, Avatar mode's state; `AnimatedAvatar`, the face that breathes and speaks |
 | `lib/robot/` | The robot's wire format; `RobotLink`, which finds the robot over Bluetooth, attaches it, keeps its lease and writes commands in order; the motions and their budget; `Director`, which plays them as Avatar mode goes; `GazeTracker`, which turns the phone toward the user; `Robot`, what Avatar mode holds of it |
-| `packages/wobot_faces/` | A plugin of this workspace: faces seen by the front camera, found on the phone with Apple's Vision |
+| `packages/wobot_faces/` | Front-camera face geometry found locally with Android CameraX/MediaPipe or iOS Vision |
 | `lib/pages/` | Sign-in, chat, the chats drawer, settings, the Voice and Avatar pages, Avatar mode, and the debug Voice and Robot labs |
 | `lib/widgets/` | The thinking mark shown while a reply is awaited, replies with tappable links, and the setup pages' notes |
 | `lib/theme.dart` | The dark theme and its orange accent |

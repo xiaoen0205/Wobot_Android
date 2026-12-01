@@ -11,9 +11,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_plugin_android_lifecycle: ^2.0.35
 
 flutter:
   plugin:
     platforms:
+      android:
+        package: com.xiaoen0205.wobot_faces
+        pluginClass: WobotFacesPlugin
       ios:
         pluginClass: WobotFacesPlugin

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -156,8 +155,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     api: widget.api,
     chat: _chat,
     listener: QuestionListener(DeviceSpeechEngine()),
-    confirmRecognizedQuestion:
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
     queue: SpeechQueue(DeviceSentencePlayer()),
     locale: QuestionLanguage.read,
     robot: Robot.onPhone(),

@@ -25,13 +25,10 @@ final _pixel = base64Decode(
 void main() {
   late FakeEngine engine;
   late AvatarSession session;
+  late FakeServer server;
 
-  Future<void> show(
-    WidgetTester tester, {
-    Robot? robot,
-    bool confirmRecognizedQuestion = false,
-  }) async {
-    final server = FakeServer();
+  Future<void> show(WidgetTester tester, {Robot? robot}) async {
+    server = FakeServer();
     final api = server.api();
     final chat = ChatController(api, HistoryController(api));
     engine = FakeEngine();
@@ -42,7 +39,6 @@ void main() {
       queue: SpeechQueue(FakePlayer()),
       locale: () async => 'zh-TW',
       robot: robot,
-      confirmRecognizedQuestion: confirmRecognizedQuestion,
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -74,26 +70,44 @@ void main() {
 
   Finder control(String tooltip) => find.byTooltip(tooltip).hitTestable();
 
-  testWidgets('an automatically ended question stays visible for review', (
-    tester,
-  ) async {
-    await show(tester, confirmRecognizedQuestion: true);
-    await reveal(tester);
-    await tester.tap(control('Speak'));
-    await tester.pump();
-    await tester.pump();
-    engine.say('An unfinished question', isFinal: true);
-    await tester.pump();
-    await tester.pump(AvatarPage.hideAfter);
-    expect(find.text('An unfinished question'), findsOneWidget);
-    expect(control('Send question'), findsOneWidget);
-    expect(find.text('Continue speaking'), findsOneWidget);
-    await tester.tap(find.text('Discard question'));
-    await tester.pump();
-    expect(session.state, AvatarState.idle);
-    expect(session.draft, isNull);
-    await close(tester);
-  });
+  testWidgets(
+    'a final transcript goes straight to thinking without confirmation',
+    (tester) async {
+      await show(tester);
+      server.reply('POST /v1/conversations', 201, jsonEncode(newConversation));
+      server.reply(
+        'POST /v1/conversations/c1/turns',
+        200,
+        sse([
+          ('accepted', {'turn_id': 't', 'attempt': 1}),
+          ('reply', {'text': 'A short reply.'}),
+          ('completed', {'next': null}),
+        ]),
+      );
+      server.reply('POST /v1/turns/*/playback', 200, '{}');
+      final states = <AvatarState>[];
+      session.addListener(() => states.add(session.state));
+      await reveal(tester);
+      await tester.tap(control('Speak'));
+      await tester.pump();
+      await tester.pump();
+      engine.say('A complete question', isFinal: true);
+      // The avatar keeps breathing, so its animations never settle.
+      for (var frame = 0; frame < 50; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (server.count('POST /v1/conversations/c1/turns') == 1 &&
+            session.state == AvatarState.idle) {
+          break;
+        }
+      }
+      expect(server.count('POST /v1/conversations/c1/turns'), 1);
+      expect(states, contains(AvatarState.waiting));
+      expect(find.text('Continue speaking'), findsNothing);
+      expect(control('Send question'), findsNothing);
+      expect(session.state, AvatarState.idle);
+      await close(tester);
+    },
+  );
 
   testWidgets(
     'the first tap only shows the controls; they hide after a while',

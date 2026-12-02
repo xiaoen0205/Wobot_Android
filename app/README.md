@@ -50,8 +50,8 @@ How the app keeps to the API's rules:
   finalize, so it is sent once, and nothing is sent when nothing was heard. Voice lab
   (Settings, debug builds) shows when and why a question ended, and measures CER against
   a script read aloud.
-  On Android, automatically ended questions wait for confirmation before sending;
-  Continue speaking appends another recording to the unsent question.
+  Recognition completion sends the question directly, including on Android; there
+  is no confirmation or continuation step before the reply starts.
 - **Avatar mode needs the account's own avatar and voice** (MODE-004): the top-right
   button reads `/v1/me` each time, and says what to set up when either is missing.
   It speaks on the chat's own conversation, so back in Text the reply goes on there.

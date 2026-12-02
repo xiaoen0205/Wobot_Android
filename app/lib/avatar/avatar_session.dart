@@ -19,9 +19,6 @@ enum AvatarState {
   /// Hearing a question: a tap sends it.
   listening,
 
-  /// Recognition ended automatically; the speaker confirms the question first.
-  reviewing,
-
   /// The question is sent and no sentence is heard yet: the avatar thinks.
   waiting,
 
@@ -45,7 +42,6 @@ class AvatarSession extends ChangeNotifier {
     required this._queue,
     required this._locale,
     this.robot,
-    this.confirmRecognizedQuestion = false,
     this.previousWait = const Duration(seconds: 15),
     this.hold = const Duration(milliseconds: 1600),
   }) {
@@ -63,12 +59,6 @@ class AvatarSession extends ChangeNotifier {
 
   /// The robot the phone sits on, if any: connected while Avatar mode is open.
   final Robot? robot;
-
-  /// Some Android recognizers finalize during a breath. Never send that partial
-  /// question without the speaker's confirmation when this is enabled.
-  final bool confirmRecognizedQuestion;
-  String? _draft;
-  String? get draft => _draft;
 
   /// How long a question waits for the reply before it to be written, before that
   /// reply is stopped, keeping its words.
@@ -154,8 +144,6 @@ class AvatarSession extends ChangeNotifier {
     }
     if (!await _silence()) return;
     if (_queue.error != null || _disposed) return;
-    final prefix = _draft;
-    _draft = null;
     final generation = _generation;
     _set(AvatarState.listening, 'neutral');
     robot?.listening();
@@ -165,48 +153,10 @@ class AvatarSession extends ChangeNotifier {
     final heard = await _listener.listen(localeId: locale);
     if (generation != _generation) return;
     if (heard == null || _listener.error != null) {
-      if (prefix != null) {
-        _draft = prefix;
-        _review(error: _listener.error);
-        return;
-      }
       return _idle(error: _listener.error);
     }
-    if (heard.empty) {
-      if (prefix != null) {
-        _draft = prefix;
-        return _review(error: 'No new speech detected. Your question is kept.');
-      }
-      return _idle(error: 'No speech detected. Try again.');
-    }
-    final text = [?prefix, heard.text.trim()].join(' ');
-    if (confirmRecognizedQuestion && heard.reason != EndReason.manual) {
-      _draft = text;
-      return _review();
-    }
-    await _ask(text, generation);
-  }
-
-  /// Sends only after the speaker has confirmed an automatically ended question.
-  Future<void> sendDraft() async {
-    if (_disposed || state != AvatarState.reviewing) return;
-    final text = _draft;
-    if (text == null || !await _silence() || _queue.error != null) return;
-    _draft = null;
-    await _ask(text, _generation);
-  }
-
-  void discardDraft() {
-    if (state != AvatarState.reviewing) return;
-    _generation++;
-    _draft = null;
-    _idle();
-  }
-
-  void _review({String? error}) {
-    this.error = error;
-    robot?.idle(error: error != null);
-    _set(AvatarState.reviewing, 'neutral');
+    if (heard.empty) return _idle(error: 'No speech detected. Try again.');
+    await _ask(heard.text, generation);
   }
 
   /// Reads the next items of the last list reply (DEC-096).
@@ -250,7 +200,6 @@ class AvatarSession extends ChangeNotifier {
   /// Out of sight, or leaving for Text: nothing is heard or played any more. The
   /// text of a reply being written goes on.
   Future<void> pause() async {
-    _draft = null;
     // Not awaited: an unreachable robot must not hold up leaving.
     unawaited(robot?.pause());
     if (!await _silence()) return;

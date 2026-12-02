@@ -101,7 +101,6 @@ void main() {
         queue: queue,
         locale: () async => 'zh-TW',
         hold: Duration.zero,
-        confirmRecognizedQuestion: true,
       );
       final results = <String, dynamic>{'authenticated': true};
       binding.reportData = results;
@@ -113,9 +112,6 @@ void main() {
               : 'Please say goodbye in one short sentence.';
           final before = player.completed;
           await session.talk().timeout(const Duration(seconds: 100));
-          expect(session.state, AvatarState.reviewing);
-          expect(chat.turns, hasLength(round));
-          await session.sendDraft().timeout(const Duration(seconds: 100));
           expect(chat.turns, hasLength(round + 1));
           expect(chat.turns.last.state, TurnState.completed);
           expect(chat.turns.last.text.trim(), isNotEmpty);

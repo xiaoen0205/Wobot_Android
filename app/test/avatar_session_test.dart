@@ -137,98 +137,37 @@ void main() {
     ]),
   );
 
-  void requireConfirmation() {
-    session.dispose();
-    session = AvatarSession(
-      api: server.api(),
-      chat: chat,
-      listener: QuestionListener(engine),
-      queue: SpeechQueue(player),
-      locale: () async => 'zh-TW',
-      confirmRecognizedQuestion: true,
-      hold: Duration.zero,
-    );
-  }
-
-  test(
-    'an automatic recognition end waits for explicit confirmation',
-    () async {
-      requireConfirmation();
-      spokenReply();
-      final listening = session.talk();
-      await pumpEventQueue();
-      engine.say('First half of a question', isFinal: true);
-      await listening;
-      expect(session.state, AvatarState.reviewing);
-      expect(session.draft, 'First half of a question');
-      expect(chat.turns, isEmpty);
-      await Future.wait([session.sendDraft(), session.sendDraft()]);
-      expect(chat.turns, hasLength(1));
-      expect(chat.turns.single.question, 'First half of a question');
-      expect(session.draft, isNull);
-    },
-  );
-
-  test('continued speech appends without sending a partial question', () async {
-    requireConfirmation();
-    spokenReply();
-    final first = session.talk();
-    await pumpEventQueue();
-    engine.say('Please explain', isFinal: true);
-    await first;
-    final stale = engine.onResult!;
-    final more = session.talk();
-    await pumpEventQueue();
-    stale('Old words', true);
-    engine.say('GRC in three sentences', isFinal: true);
-    await more;
-    expect(session.draft, 'Please explain GRC in three sentences');
-    expect(chat.turns, isEmpty);
-    await session.sendDraft();
-    expect(chat.turns.single.question, 'Please explain GRC in three sentences');
-  });
-
-  test('manual send still sends immediately in confirmation mode', () async {
-    requireConfirmation();
+  test('a final transcript submits once without another tap', () async {
     spokenReply();
     final listening = session.talk();
     await pumpEventQueue();
-    engine.say('A complete question');
-    engine.finalText = 'A complete question';
-    await session.talk();
+    engine.say('A complete question', isFinal: true);
     await listening;
+    engine.say('A duplicate final result', isFinal: true);
+    await pumpEventQueue();
+    expect(chat.turns, hasLength(1));
     expect(chat.turns.single.question, 'A complete question');
-    expect(session.draft, isNull);
+    expect(chat.turns.single.state, TurnState.completed);
+    expect(server.count('POST /v1/conversations/c1/turns'), 1);
   });
 
-  test('a failed continuation keeps the first part for retry', () async {
-    requireConfirmation();
-    final first = session.talk();
-    await pumpEventQueue();
-    engine.say('Keep this question', isFinal: true);
-    await first;
-    engine.initializationError = Exception('Unavailable');
-    await session.talk();
-    expect(session.draft, 'Keep this question');
-    expect(session.state, AvatarState.reviewing);
-    expect(session.error, isNotNull);
-    expect(chat.turns, isEmpty);
-    session.discardDraft();
-    expect(session.draft, isNull);
-    expect(session.state, AvatarState.idle);
-  });
-
-  test('leaving discards an unsent question', () async {
-    requireConfirmation();
-    final first = session.talk();
-    await pumpEventQueue();
-    engine.say('Do not send', isFinal: true);
-    await first;
-    await session.pause();
-    await session.sendDraft();
-    expect(session.draft, isNull);
-    expect(chat.turns, isEmpty);
-  });
+  test(
+    'successive automatic questions are independent and never merged',
+    () async {
+      spokenReply();
+      for (final question in ['First question', 'Second question']) {
+        final listening = session.talk();
+        await pumpEventQueue();
+        engine.say(question, isFinal: true);
+        await listening;
+      }
+      expect(chat.turns.map((turn) => turn.question), [
+        'First question',
+        'Second question',
+      ]);
+      expect(server.count('POST /v1/conversations/c1/turns'), 2);
+    },
+  );
 
   test(
     'server speech errors keep text visible and never report unheard audio as played',

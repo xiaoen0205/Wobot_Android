@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:wobot/avatar/avatar_look.dart';
 import 'package:wobot/avatar/avatar_session.dart';
 import 'package:wobot/avatar/frames.dart';
@@ -26,11 +28,12 @@ void main() {
   late FakeEngine engine;
   late AvatarSession session;
   late FakeServer server;
+  late ChatController chat;
 
   Future<void> show(WidgetTester tester, {Robot? robot}) async {
     server = FakeServer();
     final api = server.api();
-    final chat = ChatController(api, HistoryController(api));
+    chat = ChatController(api, HistoryController(api));
     engine = FakeEngine();
     session = AvatarSession(
       api: api,
@@ -58,6 +61,7 @@ void main() {
   /// Closes the page, which ends the session and its timers.
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
+    chat.dispose();
     await tester.pump(const Duration(seconds: 1));
   }
 
@@ -75,15 +79,9 @@ void main() {
     (tester) async {
       await show(tester);
       server.reply('POST /v1/conversations', 201, jsonEncode(newConversation));
-      server.reply(
-        'POST /v1/conversations/c1/turns',
-        200,
-        sse([
-          ('accepted', {'turn_id': 't', 'attempt': 1}),
-          ('reply', {'text': 'A short reply.'}),
-          ('completed', {'next': null}),
-        ]),
-      );
+      // Keep the backend pending so the Thinking UI can be observed reliably.
+      final reply = Completer<http.StreamedResponse>();
+      server.routes['POST /v1/conversations/c1/turns'] = () => reply.future;
       server.reply('POST /v1/turns/*/playback', 200, '{}');
       final states = <AvatarState>[];
       session.addListener(() => states.add(session.state));
@@ -95,8 +93,7 @@ void main() {
       // The avatar keeps breathing, so its animations never settle.
       for (var frame = 0; frame < 50; frame++) {
         await tester.pump(const Duration(milliseconds: 20));
-        if (server.count('POST /v1/conversations/c1/turns') == 1 &&
-            session.state == AvatarState.idle) {
+        if (server.count('POST /v1/conversations/c1/turns') == 1) {
           break;
         }
       }
@@ -104,8 +101,11 @@ void main() {
       expect(states, contains(AvatarState.waiting));
       expect(find.text('Continue speaking'), findsNothing);
       expect(control('Send question'), findsNothing);
-      expect(session.state, AvatarState.idle);
+      expect(session.state, AvatarState.waiting);
+      expect(find.text('Thinking…'), findsOneWidget);
       await close(tester);
+      reply.completeError(http.RequestAbortedException());
+      await tester.pump();
     },
   );
 
